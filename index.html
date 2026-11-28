@@ -890,7 +890,7 @@ const load=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const drop=k=>{try{localStorage.removeItem(k)}catch(e){}};
 const ico=(n,c)=>`<svg class="ic ${c||''}"><use href="#i-${n}"/></svg>`;
-const APP_VERSION='6.0';
+const APP_VERSION='6.1';
 /* Photos d'exercices : img/<identifiant>.jpg a cote du HTML, sinon schema vectoriel.
    img/manifest.json (tableau de noms) est facultatif. */
 const IMG_DIR='img/';
@@ -1375,10 +1375,10 @@ function renderToday(){
   } else if(tp.mode==='rest'){
     main=`<div class="sess restday"><div class="sess-h"><span class="rpic" aria-hidden="true">${ico('bed','l')}</span><div class="k">Aujourd'hui</div><div class="t">Jour de repos</div><div class="m">Le repos fait partie du progrès : c'est là que les muscles se construisent.</div></div>
       <div class="act"><div class="mini" style="text-align:center">Prochaine séance : <b class="ink">${DN[tp.it.day].toLowerCase()}, ${escapeHtml(itemTitle(tp.it))}</b></div>
-      <button class="btn ghost wide" id="pickNext">La faire aujourd'hui</button><div class="sub"><button class="lnk" id="mobBtn">${ico('heat','s')}10 minutes de mobilité</button></div></div></div>`;
+      <button class="btn ghost wide" id="pickNext">La faire aujourd'hui</button><div class="sub"><button class="lnk" id="bonusBtn">${ico('zap','s')}Séance bonus</button><button class="lnk" id="mobBtn">${ico('heat','s')}10 minutes de mobilité</button></div></div></div>`;
   } else {
     main=`<div class="sess weekok"><div class="sess-h"><div class="k">Cette semaine</div><div class="t">Semaine bouclée</div><div class="m">${tp.items.length} séances sur ${tp.items.length}. Bravo, on remet ça lundi.</div></div>
-      <div class="act"><button class="btn ghost wide" id="extraBtn">Faire une séance en plus</button><div class="sub"><button class="lnk" id="mobBtn">${ico('heat','s')}10 minutes de mobilité</button></div></div></div>`;
+      <div class="act"><button class="btn ghost wide" id="bonusBtn">${ico('zap','s')}Séance bonus au hasard</button><div class="sub"><button class="lnk" id="mobBtn">${ico('heat','s')}10 minutes de mobilité</button></div></div></div>`;
   }
   const st=streakWeeks(),c=weekActs(weekOf(0));
   let goalTile;
@@ -1427,7 +1427,7 @@ function renderToday(){
   if($('#resumeRun'))$('#resumeRun').onclick=()=>{unlockAudio();resumeRun()};
   if($('#dropRun'))$('#dropRun').onclick=()=>{runDraft=null;drop('nx_rundraft');renderToday()};
   if($('#pickNext'))$('#pickNext').onclick=()=>{todayOpt.pick={kind:it.kind,i:it.i,k:it.k};renderToday()};
-  if($('#extraBtn'))$('#extraBtn').onclick=()=>openTodayMenu(tp);
+  if($('#bonusBtn'))$('#bonusBtn').onclick=openBonus;
   $('#tileFlame').onclick=()=>show('stats');
   $('#tileGoal').onclick=()=>cardio?show('prog'):openGoalForm();
   $$('#v-today .wd').forEach(b=>b.onclick=()=>openDay(+b.dataset.d,mon));
@@ -1446,6 +1446,7 @@ function openTodayMenu(tp){
     ${items.length>1||!cur?`<div class="q"><div class="ql">Faire une autre séance de la semaine</div><div class="menu">${items.filter(x=>x!==cur).map((x,n)=>`<button data-n="${n}">${ico(x.kind==='muscu'?'dumbbell':SPORTS[cardio.sport].ic)}<span><b>${escapeHtml(itemTitle(x))}</b><small>Prévue ${DN[x.day].toLowerCase()}</small></span></button>`).join('')}</div></div>`:''}
     ${cur&&cur.kind==='muscu'?`<div class="q"><div class="ql">Durée pour aujourd'hui</div><div class="chips" id="tDur">${[20,30,45,60].map(d=>`<button class="chip ${(todayOpt.dur||profile.dur)===d?'on':''}" data-d="${d}">${d} min</button>`).join('')}</div></div>
     <div class="q"><div class="ql">Lieu pour aujourd'hui</div><div class="chips" id="tPlace">${['salle','maison','hiit'].map(p=>`<button class="chip ${(todayOpt.place||profile.place)===p?'on':''}" data-p="${p}">${PLACE_LABEL[p]}</button>`).join('')}</div></div>`:''}
+    <div class="menu"><button id="tBonus">${ico('zap')}<span><b>Séance bonus au hasard</b><small>En plus du programme, tirée au sort</small></span></button></div>
     ${cur&&cur.kind==='run'?`<div class="menu"><button id="tLog">${ico('check')}<span><b>Je l'ai déjà faite</b><small>Note la durée et la distance</small></span></button></div>`:''}
     </div>`);
   const others=items.filter(x=>x!==cur);
@@ -1453,6 +1454,7 @@ function openTodayMenu(tp){
   $$('#tDur .chip').forEach(c=>c.onclick=()=>{todayOpt.dur=+c.dataset.d;closeSheet();renderToday();toast('Séance ajustée à '+c.dataset.d+' min')});
   $$('#tPlace .chip').forEach(c=>c.onclick=()=>{todayOpt.place=c.dataset.p;closeSheet();renderToday();toast('Version '+PLACE_LABEL[c.dataset.p].toLowerCase()+' pour aujourd\'hui')});
   if($('#tLog'))$('#tLog').onclick=()=>{closeSheet();openRunLog({it:cur})};
+  $('#tBonus').onclick=openBonus;
 }
 function openDay(d,mon){
   const items=weekItems(mon).filter(x=>x.day===d),date=addDays(mon,d);
@@ -1652,7 +1654,7 @@ async function keepAwake(on){try{
   else if(!on&&wakeLock){await wakeLock.release();wakeLock=null}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&((W&&$('#player').classList.contains('on'))||RN))keepAwake(true)});
 function newWorkout(idx){
-  const s=buildSession(idx,{dur:todayOpt.dur||undefined,place:todayOpt.place||undefined});
+  const s=idx==='bonus'?buildBonus():buildSession(idx,{dur:todayOpt.dur||undefined,place:todayOpt.place||undefined});
   return {v:4,idx,name:s.name,kind:s.kind,place:s.place,dur:s.dur,startedAt:Date.now(),note:s.note||'',warm:false,warmChk:[],pos:0,
     items:s.items.map(it=>{const sg=suggest(it.id,it.kind);const ex=byId(it.id);
       return {id:it.id,kind:it.kind,ss:((profile.ss||{})['s'+idx]||[]).includes(it.id),sets:Array.from({length:s.sets},()=>({kg:needsKg(ex,it.kind)&&sg.kg!==''?String(sg.kg):'',reps:it.kind==='lift'?String(sg.reps):'',done:false}))}}),
@@ -2657,6 +2659,41 @@ function pocketOn(){let el=$('#pocket');if(!el){el=document.createElement('div')
   say('Mode poche.')}
 function pocketOff(){clearTimeout(pkT);const el=$('#pocket');if(el)el.classList.remove('on')}
 
+/* ================= SÉANCE BONUS : un tirage au hasard, hors programme ================= */
+const BONUS_TH={surprise:'Surprise',bas:'Bas du corps',haut:'Haut du corps',gainage:'Abdos et gainage'};
+const BONUS_G={bas:['fessiers','quadriceps','ischios','fessiers','mollets','quadriceps'],haut:['dos','pecs','epaules','biceps','triceps','dos']};
+let bonusOpt={th:'surprise',dur:30,seed:0};
+function tomorrowGroups(){const tm=isoLocal(addDays(new Date(),1)),it=weekItems(tm).find(x=>x.kind==='muscu'&&x.date===tm&&!x.done&&!x.skipped);
+  if(!it)return null;const sx=buildSession(it.i,{wk:isoWeek(tm)});const c={};sx.items.forEach(x=>{const e=byId(x.id);if(e&&x.kind==='lift')c[e.g]=(c[e.g]||0)+1});
+  return {name:sx.name,g:c}}
+function bonusHint(){const t=tomorrowGroups();if(!t)return null;const leg=(t.g.quadriceps||0)+(t.g.fessiers||0)+(t.g.ischios||0),up=(t.g.dos||0)+(t.g.pecs||0)+(t.g.epaules||0);
+  return {name:t.name,avoid:leg>=up?'bas':'haut',best:leg>=up?'haut':'bas'}}
+function buildBonus(o){o=o||bonusOpt;const place=profile.place==='hiit'?'maison':profile.place,D=DURS[o.dur]||DURS[30];
+  const r=rng(hashStr('bonus|'+today()+'|'+o.th+'|'+o.dur+'|'+o.seed)),used={},items=[];
+  const take=(g,kind)=>{const p=shuffled(kind==='hold'?coreFor(place):poolFor(g,place),r).find(e=>!used[e.id]);if(p){used[p.id]=1;items.push({id:p.id,kind})}};
+  if(o.th==='gainage'){for(let k=0;k<D.ex+1;k++)take('abdos','hold');take('fessiers','lift')}
+  else{let gs;
+    if(o.th==='surprise'){const h=bonusHint(),all=['quadriceps','fessiers','ischios','dos','pecs','epaules','biceps','triceps','mollets'];
+      const soft=h?all.filter(g=>!BONUS_G[h.avoid].includes(g)):all;gs=shuffled(soft,r).concat(shuffled(all,r))}
+    else gs=BONUS_G[o.th];
+    for(let k=0;k<D.ex&&k<gs.length;k++)take(gs[k],'lift');
+    for(let k=0;k<D.core;k++)take('abdos','hold')}
+  return {name:'Bonus · '+BONUS_TH[o.th],kind:'muscu',items,cardio:null,sets:Math.min(3,D.sets),dur:o.dur,place,bonus:true}}
+function openBonus(){
+  const render=()=>{const sx=buildBonus(),h=bonusHint(),i=prepInfo();
+    const warn=h&&bonusOpt.th===h.avoid?`Demain : ${escapeHtml(h.name)}. ${BONUS_TH[h.best]} ou Abdos et gainage laisseront ces muscles récupérer.`:i&&i.ph==='reprise'?'Semaine de reprise : une séance bonus courte suffit, et garde au moins un jour sans salle dans la semaine.':'';
+    sheetOpen(`<h3>Séance bonus</h3><div class="sh-sub">Un tirage au hasard, en plus de ton programme. Elle ne remplace aucune de tes séances.</div><div class="stack">
+    <div class="q"><div class="ql">Envie de</div><div class="chips">${Object.keys(BONUS_TH).map(k=>`<button class="chip ${bonusOpt.th===k?'on':''}" data-bt="${k}">${BONUS_TH[k]}</button>`).join('')}</div></div>
+    <div class="q"><div class="ql">Durée</div><div class="chips">${[20,30,45].map(d=>`<button class="chip ${bonusOpt.dur===d?'on':''}" data-bd="${d}">${d} min</button>`).join('')}</div></div>
+    ${warn?`<div class="mynote" style="background:var(--warn-wash);color:var(--warn-ink)">${ico('info','s')}<span>${warn}</span></div>`:''}
+    <div class="card" style="padding:4px 0"><div>${exRows(sx,9)}</div></div>
+    <div class="mini" style="text-align:center">${sx.items.length} exercices · ${sx.sets} séries · environ ${estMin(sx)} min</div>
+    <div style="display:flex;gap:8px"><button class="btn grey" id="bnAgain" style="flex:1">${ico('refresh','s')}Autre tirage</button><button class="btn" id="bnGo" style="flex:1.4">${ico('play','s')}C'est parti</button></div></div>`);
+    $$('#sheet [data-bt]').forEach(b=>b.onclick=()=>{bonusOpt.th=b.dataset.bt;render()});
+    $$('#sheet [data-bd]').forEach(b=>b.onclick=()=>{bonusOpt.dur=+b.dataset.bd;render()});
+    $('#bnAgain').onclick=()=>{tap();bonusOpt.seed++;render()};
+    $('#bnGo').onclick=()=>{closeSheet();unlockAudio();openWorkout('bonus',false)}};
+  render()}
 /* ================= CAP : un objectif de forme avec une date ================= */
 function prepWeeks(p){return Math.max(1,Math.ceil(daysBetween(p.start,p.date)/7))}
 function prepInfo(d){const p=profile&&profile.prep;if(!p||!p.on||!p.start||!p.date)return null;
