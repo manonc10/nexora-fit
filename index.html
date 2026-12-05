@@ -890,7 +890,7 @@ const load=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const drop=k=>{try{localStorage.removeItem(k)}catch(e){}};
 const ico=(n,c)=>`<svg class="ic ${c||''}"><use href="#i-${n}"/></svg>`;
-const APP_VERSION='6.2';
+const APP_VERSION='6.3';
 /* Photos d'exercices : img/<identifiant>.jpg a cote du HTML, sinon schema vectoriel.
    img/manifest.json (tableau de noms) est facultatif. */
 const IMG_DIR='img/';
@@ -1832,8 +1832,19 @@ async function keepAwake(on){try{
   if(on&&'wakeLock' in navigator){wakeLock=await navigator.wakeLock.request('screen')}
   else if(!on&&wakeLock){await wakeLock.release();wakeLock=null}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&((W&&$('#player').classList.contains('on'))||RN))keepAwake(true)});
-function newWorkout(idx){
-  const s=idx==='bonus'?buildBonus():buildSession(idx,{dur:todayOpt.dur||undefined,place:todayOpt.place||undefined});
+function sessionFor(idx){return idx==='bonus'?buildBonus():buildSession(idx,{dur:todayOpt.dur||undefined,place:todayOpt.place||undefined})}
+const isMachine=id=>{const e=byId(id);return !!e&&e.eq==='machine'};
+function noMachine(items){const used=new Set(items.map(x=>x.id));
+  return items.map(it=>{if(it.kind!=='lift'||!isMachine(it.id))return it;const ex=byId(it.id);
+    const ok=e=>e.id!==ex.id&&!e.hidden&&e.eq!=='machine'&&!used.has(e.id),rank=e=>!e.p.includes('salle')?2:e.eq==='poulie'?1:0;
+    const c=EXOS.filter(e=>e.g===ex.g&&ok(e)).sort((a,b)=>rank(a)-rank(b)).concat(EXOS.filter(e=>e.g!==ex.g&&(e.sec||[]).includes(ex.g)&&e.p.includes('salle')&&ok(e)));
+    if(!c.length)return it;used.add(c[0].id);return {...it,id:c[0].id}})}
+function askMachines(idx){
+  sheetOpen(`<h3>Avec les machines ?</h3><div class="sh-sub">Sans machines : haltères, barre et poulie.</div><div class="stack"><button class="btn wide" id="mcYes">Avec machines</button><button class="btn ghost wide" id="mcNo">Sans machines</button></div>`);
+  $('#mcYes').onclick=()=>{closeSheet();openWorkout(idx,false,false)};
+  $('#mcNo').onclick=()=>{closeSheet();openWorkout(idx,false,true)}}
+function newWorkout(idx,nm){
+  const s=sessionFor(idx);if(nm)s.items=noMachine(s.items);
   return {v:4,idx,name:s.name,kind:s.kind,place:s.place,dur:s.dur,startedAt:Date.now(),note:s.note||'',warm:false,warmChk:[],pos:0,
     items:s.items.map(it=>{const sg=suggest(it.id,it.kind);const ex=byId(it.id);
       return {id:it.id,kind:it.kind,ss:((profile.ss||{})['s'+idx]||[]).includes(it.id),sets:Array.from({length:s.sets},()=>({kg:needsKg(ex,it.kind)&&sg.kg!==''?String(sg.kg):'',reps:it.kind==='lift'?String(sg.reps):'',done:false}))}}),
@@ -1841,8 +1852,9 @@ function newWorkout(idx){
 function saveDraft(){draft=W;save('nx_draft',W)}
 function steps(){const out=[];if(!W.warm)out.push('warm');W.items.forEach((x,i)=>out.push(i));if(W.cardio)out.push('cardio');return out}
 function itemDone(it){return it.sets.every(s=>s.done)}
-function openWorkout(idx,resume){
-  W=(resume&&draft)?draft:newWorkout(idx);
+function openWorkout(idx,resume,nm){
+  if(!(resume&&draft)&&nm===undefined){const s0=sessionFor(idx);if(s0.place==='salle'&&s0.items.some(it=>it.kind==='lift'&&isMachine(it.id))){askMachines(idx);return}}
+  W=(resume&&draft)?draft:newWorkout(idx,nm);
   if(W.v!==4){W.v=4;W.warm=!!W.warmDone;W.warmChk=[];W.pos=0}
   if(!resume){todayOpt.dur=null;todayOpt.place=null;todayOpt.pick=null;W.pos=0}
   else{const st=steps();let p=st.findIndex(x=>x==='warm'||(typeof x==='number'&&!itemDone(W.items[x]))||(x==='cardio'&&!W.cardio.done));W.pos=p<0?st.length-1:p}
