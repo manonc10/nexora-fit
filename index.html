@@ -825,6 +825,8 @@ const EXOS=[
  {id:'rowmach',n:'Rowing assis machine',g:'dos',sec:['biceps'],eq:'machine',p:['salle'],pose:'row',c:"Tire les coudes en arrière, serre les omoplates."},
  {id:'tirageh',n:'Tirage horizontal',g:'dos',sec:['biceps'],eq:'poulie',p:['salle'],pose:'row',c:"Buste stable, tire la poignée vers le nombril."},
  {id:'rowhalt',n:'Rowing haltère unilatéral',g:'dos',sec:['biceps'],eq:'haltère',p:['salle'],pose:'rowdb',c:"Un genou sur le banc, tire l'haltère vers la hanche."},
+ {id:'rowbarre',n:'Rowing barre buste penché',g:'dos',sec:['biceps'],eq:'barre',p:['salle'],pose:'rowdb',nm:1,c:"Buste penché, dos plat, tire la barre vers le nombril en serrant les omoplates."},
+ {id:'pullhalt',n:'Pull-over haltère',g:'dos',sec:['pecs'],eq:'haltère',p:['salle'],pose:'bench',nm:1,c:"Allongée sur le banc, descends l'haltère derrière la tête bras presque tendus, puis ramène-le au-dessus de la poitrine."},
  {id:'facepull',n:'Face pull',g:'dos',sec:['epaules'],eq:'poulie',p:['salle'],pose:'facepull',c:"Tire la corde vers le visage, coudes hauts. Excellent pour la posture."},
  {id:'pullover',n:'Pull-over à la poulie',g:'dos',sec:['pecs'],eq:'poulie',p:['salle'],pose:'pulldown',c:"Bras presque tendus, ramène la barre vers les cuisses, buste stable."},
  {id:'dchalt',n:'Développé couché haltères',g:'pecs',sec:['triceps','epaules'],eq:'haltères',p:['salle'],pose:'bench',c:"Descends les haltères de chaque côté de la poitrine, pousse sans verrouiller."},
@@ -1324,7 +1326,7 @@ const SPLITS={1:[['Full body',[['quadriceps',1],['fessiers',1],['dos',1],['pecs'
 SPLITS[6]=SPLITS[5].concat([['Full body et gainage',[['quadriceps',1],['fessiers',1],['dos',1],['pecs',1],['epaules',1],['triceps',1]]]]);
 const HIIT_POOL=['kneeup','steptouch','squatpc','fentesar','pompesinc','pompesgen','mountain','planche','hollow','birddog','donkey','pontuni','superman','dipsbanc','hipsol','chaise'];
 const plOf=place=>place==='hiit'?'maison':place;
-function poolFor(g,place){return EXOS.filter(e=>e.g===g&&!e.custom&&e.p.includes(plOf(place)))}
+function poolFor(g,place){return EXOS.filter(e=>e.g===g&&!e.custom&&!e.nm&&e.p.includes(plOf(place)))}
 function coreFor(place){return EXOS.filter(e=>e.g==='abdos'&&!e.custom&&e.p.includes(plOf(place)))}
 function sessionSeed(i,place,wk){return hashStr('c'+cycleNo(wk||weekKey())+'|'+profile.goal+'|'+profile.days+'|'+profile.focus+'|'+place+'|'+(profile.shuffle||0)+'|s'+i)}
 function buildSession(i,o){
@@ -1833,14 +1835,14 @@ async function keepAwake(on){try{
   else if(!on&&wakeLock){await wakeLock.release();wakeLock=null}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&((W&&$('#player').classList.contains('on'))||RN))keepAwake(true)});
 function sessionFor(idx){return idx==='bonus'?buildBonus():buildSession(idx,{dur:todayOpt.dur||undefined,place:todayOpt.place||undefined})}
-const isMachine=id=>{const e=byId(id);return !!e&&e.eq==='machine'};
+const isMachine=id=>{const e=byId(id);return !!e&&(e.eq==='machine'||e.eq==='poulie')};
 function noMachine(items){const used=new Set(items.map(x=>x.id));
-  return items.map(it=>{if(it.kind!=='lift'||!isMachine(it.id))return it;const ex=byId(it.id);
-    const ok=e=>e.id!==ex.id&&!e.hidden&&e.eq!=='machine'&&!used.has(e.id),rank=e=>!e.p.includes('salle')?2:e.eq==='poulie'?1:0;
+  return items.map(it=>{if(!isMachine(it.id))return it;const ex=byId(it.id);
+    const ok=e=>e.id!==ex.id&&!e.hidden&&!isMachine(e.id)&&!used.has(e.id),rank=e=>e.p.includes('salle')?0:e.eq==='poids du corps'?1:2;
     const c=EXOS.filter(e=>e.g===ex.g&&ok(e)).sort((a,b)=>rank(a)-rank(b)).concat(EXOS.filter(e=>e.g!==ex.g&&(e.sec||[]).includes(ex.g)&&e.p.includes('salle')&&ok(e)));
     if(!c.length)return it;used.add(c[0].id);return {...it,id:c[0].id}})}
 function askMachines(idx){
-  sheetOpen(`<h3>Avec les machines ?</h3><div class="sh-sub">Sans machines : haltères, barre et poulie.</div><div class="stack"><button class="btn wide" id="mcYes">Avec machines</button><button class="btn ghost wide" id="mcNo">Sans machines</button></div>`);
+  sheetOpen(`<h3>Avec les machines ?</h3><div class="sh-sub">Sans machines : haltères, barre et poids du corps.</div><div class="stack"><button class="btn wide" id="mcYes">Avec machines</button><button class="btn ghost wide" id="mcNo">Sans machines</button></div>`);
   $('#mcYes').onclick=()=>{closeSheet();openWorkout(idx,false,false)};
   $('#mcNo').onclick=()=>{closeSheet();openWorkout(idx,false,true)}}
 function newWorkout(idx,nm){
@@ -1853,7 +1855,7 @@ function saveDraft(){draft=W;save('nx_draft',W)}
 function steps(){const out=[];if(!W.warm)out.push('warm');W.items.forEach((x,i)=>out.push(i));if(W.cardio)out.push('cardio');return out}
 function itemDone(it){return it.sets.every(s=>s.done)}
 function openWorkout(idx,resume,nm){
-  if(!(resume&&draft)&&nm===undefined){const s0=sessionFor(idx);if(s0.place==='salle'&&s0.items.some(it=>it.kind==='lift'&&isMachine(it.id))){askMachines(idx);return}}
+  if(!(resume&&draft)&&nm===undefined){const s0=sessionFor(idx);if(s0.place==='salle'&&s0.items.some(it=>isMachine(it.id))){askMachines(idx);return}}
   W=(resume&&draft)?draft:newWorkout(idx,nm);
   if(W.v!==4){W.v=4;W.warm=!!W.warmDone;W.warmChk=[];W.pos=0}
   if(!resume){todayOpt.dur=null;todayOpt.place=null;todayOpt.pick=null;W.pos=0}
