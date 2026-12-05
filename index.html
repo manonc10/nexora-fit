@@ -890,7 +890,7 @@ const load=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const drop=k=>{try{localStorage.removeItem(k)}catch(e){}};
 const ico=(n,c)=>`<svg class="ic ${c||''}"><use href="#i-${n}"/></svg>`;
-const APP_VERSION='6.1';
+const APP_VERSION='6.2';
 /* Photos d'exercices : img/<identifiant>.jpg a cote du HTML, sinon schema vectoriel.
    img/manifest.json (tableau de noms) est facultatif. */
 const IMG_DIR='img/';
@@ -1146,6 +1146,169 @@ function blocksSummary(bl){
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
 function rng(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function shuffled(arr,r){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+/* ================= LUCIA : six mois, par blocs, avec un sprint avant le départ ================= */
+const LUCIA_DAYS=182;
+const LU_PH={
+ lancement:{t:'Mise en route',s:'Une première marche en pente pour régler ton niveau. Les séances de salle commencent lundi.',n:'3 séries, charges à 80 % de tes dernières.',sets:3,ex:5,core:1,fin:10,reg:20,long:40,walks:['reg']},
+ relance:{t:'Relance',s:'Trois séances de salle à 80 % de tes dernières charges et trois marches en pente. Tu finis chaque série avec 2 répétitions en réserve.',n:'3 séries, charges à 80 % de tes dernières, 2 répétitions en réserve.',sets:3,ex:5,core:1,fin:10,reg:22,long:40,walks:['pyr','reg','long']},
+ pic:{t:'Plein régime',s:'4 séries par exercice, la dernière proche de ton maximum. La semaine la plus dense avant le départ.',n:'4 séries, la dernière proche de ton maximum.',sets:4,ex:5,core:2,fin:12,reg:26,long:45,walks:['pyr','reg','long']},
+ voyage:{t:'En voyage',s:'Pas de salle. Tes randonnées remplacent les marches en pente : note-les.',n:'',sets:3,ex:5,core:1,fin:10,reg:22,long:40,walks:[]},
+ retour:{t:'Retour en douceur',s:'Tu reprends à 3 séries, sans chercher de record. La pente redescend d\'un cran.',n:'3 séries, sans chercher de record.',sets:3,ex:5,core:1,fin:10,reg:22,long:40,walks:['reg','long']},
+ base:{t:'Base',s:'3 séries, 6 exercices. Tu ajoutes une répétition à chaque séance.',n:'3 séries, une répétition de plus que la dernière fois.',sets:3,ex:6,core:2,fin:10,reg:26,long:45,walks:['pyr','long']},
+ charge:{t:'Charge',s:'4 séries. Les charges montent dès que toutes les séries passent.',n:'4 séries, tu montes la charge dès que tout passe.',sets:4,ex:5,core:2,fin:12,reg:28,long:50,walks:['pyr','long']},
+ sommet:{t:'Sommet',s:'La semaine la plus dense du bloc : 4 séries et trois marches en pente, dont la plus longue.',n:'4 séries : la semaine la plus dense du bloc.',sets:4,ex:5,core:2,fin:12,reg:30,long:60,walks:['pyr','reg','long']},
+ allegee:{t:'Allégée',s:'2 séries et des marches faciles. C\'est cette semaine que le corps encaisse les trois précédentes.',n:'2 séries seulement : semaine de récupération.',sets:2,ex:5,core:1,fin:15,reg:20,long:40,walks:['reg','long']}};
+const LU_BLOCK=['base','charge','sommet','allegee'];
+const LU_SPLIT=[
+ {n:'Jambes et fessiers',salle:[['presse','hacksquat','squatgob'],['hipthrust','pont'],['sdt','legcurl'],['fentes','bulg'],['abduction','kickback'],['legext','molletdeb']],g:[['quadriceps',2],['fessiers',2],['ischios',1],['mollets',1]]},
+ {n:'Dos, épaules et bras',salle:[['tiragev','tirageh'],['dchalt','chestpress'],['rowmach','rowhalt'],['devmil','latraise'],['facepull','oiseau'],['pushdown','curl']],g:[['dos',2],['pecs',1],['epaules',1],['triceps',1],['biceps',1]]},
+ {n:'Corps entier',salle:[['squatgob','presse'],['tirageh','tiragev'],['pont','hipthrust'],['devinc','pompes'],['legcurl','sdt'],['latraise','devmil']],g:[['quadriceps',1],['dos',1],['fessiers',1],['pecs',1],['ischios',1],['epaules',1]]}];
+const LU_LV=[[6,4.5],[8,4.6],[9,4.8],[10,4.8],[11,4.8],[12,4.8],[12,5.2],[12,5.5],[13,5.5],[14,5.5],[15,5.5]];
+function luciaTrip(L){const T=L&&L.trip;return T&&T.from&&T.to&&T.to>=T.from&&T.to>=L.start?T:null}
+function luciaInfo(d){const L=profile&&profile.lucia;if(!L||!L.on||!L.start)return null;
+  const mon=isoLocal(mondayOf(d||today())),sun=isoLocal(addDays(mon,6)),m0=isoLocal(mondayOf(L.start));
+  const w=Math.round(daysBetween(m0,mon)/7);if(w<0)return null;
+  const T=luciaTrip(L),part=L.start>m0;let ph,blk=-1,bw=0,last=false;
+  if(T&&mon<=T.to){
+    if(T.from<=mon&&T.to>=sun)ph='voyage';
+    else if(T.from<=mon)ph='retour';
+    else{ph=w===0&&part?'lancement':w-(part?1:0)===0?'relance':'pic';last=isoLocal(addDays(mon,7))>=T.from}
+  }else{
+    const b0=T?isoLocal(addDays(mondayOf(T.to),7)):isoLocal(addDays(m0,part?7:0));
+    const n=Math.round(daysBetween(b0,mon)/7);
+    if(n<0)ph='lancement';else{blk=Math.floor(n/4);bw=n%4;ph=LU_BLOCK[bw]}
+  }
+  return {L,w,ph,P:LU_PH[ph],blk,bw,last,T,mon,end:isoLocal(addDays(L.start,LUCIA_DAYS))}}
+function luciaKeep(L,date){const T=luciaTrip(L);return date>=L.start&&!(T&&date>=T.from&&date<=T.to)}
+function luciaLv(li){const L=li.L,b=Math.floor(L.lv==null?1:+L.lv),adj=li.ph==='allegee'?-2:li.ph==='retour'?-1:0;
+  return LU_LV[Math.max(0,Math.min(LU_LV.length-1,b+adj))]}
+const kmh=v=>fmtN(v)+' km/h';
+function luSay(t,inc,v,s){return t+(inc!=null?', pente '+inc+' pour cent':'')+(v?', '+String(v).replace('.',' virgule ')+' kilomètres heure':'')+', '+speakDur(s)+'.'}
+function luciaWalk(kind,li){const [I,V]=luciaLv(li),P=li.P,cl=x=>Math.max(2,Math.min(15,x));
+  const warm={t:'Échauffement',s:240,z:'facile',txt:'Pente 2 %, '+kmh(4.5),say:luSay('Échauffement',2,4.5,240)};
+  const cool={t:'Retour au calme',s:180,z:'recup',txt:'Pente 0 %, 4 km/h',say:luSay('Retour au calme',0,4,180)};
+  const up=(g,s,z,x)=>Object.assign({t:'Pente '+g+' %',s,z,txt:kmh(V)+', mains libres',say:luSay(z==='vite'?'On monte':z==='recup'?'Récupération':'Pente',g,V,s)},x||{});
+  let s;
+  if(kind==='reg'){const D=P.reg;
+    s={t:'Montée régulière',kind:'reg',desc:D+' min à '+I+' %, '+kmh(V),b:[warm,up(I,D*60,'soutenu'),cool],
+      rows:[{z:'facile',t:'Échauffement, pente 2 %',v:'4 min'},{z:'soutenu',t:'Pente '+I+' %, '+kmh(V),v:D+' min'},{z:'recup',t:'Retour au calme, à plat',v:'3 min'}],
+      tip:'La séance qui brûle le plus de graisses : un effort où tu peux encore parler par phrases courtes, tenu sans pause.'}}
+  else if(kind==='pyr'&&(li.ph==='pic'||li.ph==='charge')){const n=li.ph==='pic'?6:7,hi=cl(I+3),lo=cl(I-6),b=[warm];
+    for(let k=1;k<=n;k++){b.push(up(hi,120,'vite',{t:'Côte '+hi+' %',rep:k,of:n}));b.push(up(lo,120,'recup',{t:'Récup '+lo+' %'}))}
+    b.push(cool);
+    s={t:'Côtes 2 / 2',kind:'cotes',desc:n+' côtes de 2 min à '+hi+' %, '+kmh(V),b,
+      rows:[{z:'facile',t:'Échauffement, pente 2 %',v:'4 min'},{z:'vite',t:n+' × 2 min à '+hi+' %, '+kmh(V),v:(n*2)+' min'},{z:'recup',t:'2 min à '+lo+' % entre chaque',v:(n*2)+' min'},{z:'recup',t:'Retour au calme, à plat',v:'3 min'}],
+      tip:'La séance du souffle : en haut de chaque côte tu ne peux dire que quelques mots, en bas tu récupères vraiment.'}}
+  else if(kind==='pyr'){const seq=(li.ph==='sommet'?[-4,-2,0,2,3,2,0,-2]:[-4,-2,0,2,0,-2,-4]).map(x=>cl(I+x)),b=[warm];
+    seq.forEach(g=>b.push(up(g,180,g>I?'vite':g===I?'soutenu':'facile')));b.push(cool);
+    s={t:'Pyramide de pente',kind:'pyr',desc:'De '+Math.min(...seq)+' à '+Math.max(...seq)+' % par paliers de 3 min, '+kmh(V),b,
+      rows:[{z:'facile',t:'Échauffement, pente 2 %',v:'4 min'},{z:'soutenu',t:seq.join(' · ')+' %',v:seq.length+' × 3 min'},{z:'recup',t:'Retour au calme, à plat',v:'3 min'}],
+      tip:'La vitesse ne bouge pas ('+kmh(V)+'), seule la pente change. Le cœur monte au sommet et redescend sans que tu t\'arrêtes.'}}
+  else{const D=P.long,Il=Math.max(4,I-4),m=(D-8)*60;
+    s={t:'Longue marche',kind:'long',desc:D+' min, dehors avec des côtes ou tapis à '+Il+' %',b:[{t:'Mise en route',s:300,z:'facile',txt:'À plat, pas tranquille',say:luSay('Mise en route',null,0,300)},{t:'Longue marche',s:m,z:'soutenu',txt:'Dehors : cherche les côtes. Tapis : '+Il+' %, '+kmh(V),say:luSay('Longue marche',Il,V,m)},{t:'Retour au calme',s:180,z:'recup',txt:'À plat',say:luSay('Retour au calme',null,0,180)}],
+      rows:[{z:'facile',t:'Mise en route, à plat',v:'5 min'},{z:'soutenu',t:'Dehors avec des côtes, ou tapis à '+Il+' %, '+kmh(V),v:(D-8)+' min'},{z:'recup',t:'Retour au calme',v:'3 min'}],
+      tip:li.last?'Répétition générale : chaussures de rando et sac sur le dos, comme sur les sentiers.':'L\'endurance des randonnées : un pas régulier, longtemps, sans jamais être dans le rouge.'}}
+  s.inc=I;s.sp=V;s.min=Math.round(s.b.reduce((a,x)=>a+x.s,0)/60);return s}
+function luciaWalkDays(li){const free=[0,1,2,3,4,5,6].filter(d=>!profile.mDays.includes(d)),kinds=li.P.walks,out=[];
+  if(li.ph==='lancement'){const sd=dowOf(li.L.start);const d=free.includes(sd)?sd:free.find(x=>x>sd);return d==null?[]:[[kinds[0],d]]}
+  const pool=[...free];
+  const take=d=>{const j=pool.indexOf(d);if(j>=0)pool.splice(j,1);return d};
+  kinds.forEach(k=>{if(k==='long'&&pool.length)out.push([k,take(pool.includes(5)?5:pool.includes(6)?6:pool[pool.length-1])])});
+  kinds.forEach(k=>{if(k!=='long'&&pool.length){const c=pool.filter(d=>d<5);out.push([k,take(c.length?c[0]:pool[0])])}});
+  return out.sort((a,b)=>a[1]-b[1])}
+function walkDone(L,w,k){return logs.some(l=>l.luc===L.start&&l.lw===w&&l.lk===k)}
+function luciaWalkItems(li,mon){return luciaWalkDays(li).map(([kind,d],k)=>({day:d,kind:'walk',w:li.w,k,s:luciaWalk(kind,li),date:isoLocal(addDays(mon,d)),done:walkDone(li.L,li.w,k)}))}
+function luciaPick(i,lu,nEx,place){const S=LU_SPLIT[i%LU_SPLIT.length],v=Math.max(0,lu.blk)+((+lu.L.gen||1)-1),out=[];
+  if(plOf(place)!=='salle')return null;
+  S.salle.forEach(sl=>{const e=byId(sl[v%sl.length]);if(e&&!out.includes(e))out.push(e)});
+  return out.slice(0,nEx)}
+function luciaFin(lu){const [I,V]=luciaLv(lu);return {type:'marche',label:'Montée finale',desc:'Tapis à '+I+' % de pente, '+kmh(V)+', sans te tenir aux barres. Si tu dois t\'accrocher, baisse la pente d\'un cran.',dur:lu.P.fin+' min'}}
+function walkRows(s){return s.rows.map(b=>`<div class="blk"><span class="z z-${b.z}"></span><span class="bt">${escapeHtml(b.t)}</span><span class="bv">${b.v}</span></div>`).join('')}
+function walkCard(it,mode){const s=it.s,li=luciaInfo(it.date);
+  const k=(mode==='late'?'À rattraper · prévue '+DN[it.day].toLowerCase():mode==='pick'?'Marche en pente':'Aujourd\'hui · marche en pente');
+  return `<div class="sess"><div class="sess-h"><div class="k">${k}</div><div class="t">${escapeHtml(s.t)}</div><div class="m">environ ${s.min} min · ${s.kind==='long'?'dehors ou tapis':'tapis'}</div>
+      <button class="more" id="todayMore" aria-label="Options">${ico('dots','s')}</button></div>
+    <div>${walkRows(s)}</div>
+    <div class="note">${ico('info','xs')} ${escapeHtml(s.tip)}</div>
+    <div class="act"><button class="btn wide" id="goBtn">${ico('play','s')}Démarrer</button>
+      <div class="sub"><button class="lnk" id="logRunBtn">Déjà faite ? La noter</button>${mode==='late'?`<button class="lnk" id="skipBtn">Laisser tomber</button>`:''}</div></div></div>`}
+function openWalk(it){const t=rnNow(),L=profile.lucia;
+  RN={type:'walk',lw:it.w,lk:it.k,ls:L&&L.start,s:it.s,startedAt:t,bi:0,bAcc:0,bRes:t,tAcc:0,tRes:t,paused:false,fin:false,km:0,bkm:0,gps:false};
+  saveRun();startRunUI()}
+function lvTxt(lv){const a=LU_LV[Math.max(0,Math.min(LU_LV.length-1,Math.floor(lv)))];return a[0]+' % à '+kmh(a[1])}
+function openWalkLog(o){const it=o.it,s=it.s,L=profile.lucia;
+  const est=Math.max(1,o.sec?Math.round(o.sec/60):s.min);let feel=null;
+  sheetOpen(`<h3>Noter ta marche</h3><div class="sh-sub">${escapeHtml(s.t)} · ${escapeHtml(s.desc)}</div><div class="stack">
+    <div class="fld"><label for="wlMin">Durée (min)</label><input id="wlMin" inputmode="numeric" value="${est}"></div>
+    <div><b class="ink">Comment c'était ?</b><div class="feel" id="wlFeel"><button data-f="facile">Facile</button><button data-f="bien">Bien</button><button data-f="dur">Dur</button></div><div class="mini" style="margin-top:6px">Ta réponse règle la pente de la prochaine marche.</div></div>
+    <button class="btn wide" id="wlOk">${ico('check','s')}Enregistrer</button></div>`);
+  $$('#wlFeel button').forEach(b=>b.onclick=()=>{feel=b.dataset.f;$$('#wlFeel button').forEach(x=>x.classList.toggle('on',x===b))});
+  $('#wlOk').onclick=()=>{const min=Math.max(1,parseInt($('#wlMin').value)||est);
+    const e={d:today(),name:s.t,kind:'run',sport:'marche',dur:min,sec:o.sec&&Math.max(1,Math.round(o.sec/60))===min?Math.round(o.sec):min*60,km:'',feel,sets:0,vol:0,inc:s.inc,sp:s.sp};
+    if(L&&it.w!=null){e.luc=L.start;e.lw=it.w;e.lk=it.k}
+    logs.push(e);save('nx_logs',logs);let msg='Marche enregistrée';
+    if(L&&L.on){const old=L.lv==null?1:+L.lv,nv=Math.max(0,Math.min(LU_LV.length-1,old+(feel==='facile'?1:feel==='dur'?-.5:.5)));L.lv=nv;
+      if(Math.floor(nv)>Math.floor(old))msg='Bravo, la pente monte : '+lvTxt(nv);else if(Math.floor(nv)<Math.floor(old))msg='Noté. Prochaine marche plus douce : '+lvTxt(nv)}
+    runDraft=null;drop('nx_rundraft');persist();closeSheet();
+    if(o.fromRun){clearInterval(RNT);RNT=null;keepAwake(false);$('#runp').classList.remove('on');document.body.style.overflow='';RN=null}
+    show(curView&&curView!=='onb'&&curView!=='lib'?curView:'today');toast(msg)}}
+function previewWalk(x,cur){const s=x.s;
+  sheetOpen(`<h3>${escapeHtml(s.t)}</h3><div class="sh-sub">${DN[x.day]} · environ ${s.min} min${x.done?' · faite':''}</div>
+    <div class="stack"><div class="card" style="padding:4px 0">${walkRows(s)}</div>
+    <div class="card"><div class="mini" style="color:var(--body)">${escapeHtml(s.tip)}</div><div class="mini" style="color:var(--body);margin-top:6px">Mains libres : se tenir aux barres retire une bonne partie de l'effort. Si tu dois t'accrocher, baisse la pente.</div></div>
+    ${x.skipped?`<button class="btn ghost wide" id="pvUnskip">Remettre dans la semaine</button>`:x.done?'':cur?`<button class="btn wide" id="pvGo">${ico('play','s')}Démarrer</button><button class="btn ghost wide" id="pvLog">Déjà faite ? La noter</button>`:''}</div>`);
+  if($('#pvGo'))$('#pvGo').onclick=()=>{unlockAudio();closeSheet();openWalk(x)};
+  if($('#pvLog'))$('#pvLog').onclick=()=>{closeSheet();openWalkLog({it:x})};
+  if($('#pvUnskip'))$('#pvUnskip').onclick=()=>{skipItem(x,false);closeSheet();refresh()}}
+function luciaCard(){const i=luciaInfo();if(!i)return '';const L=i.L,td=today(),mon=mondayOf(new Date());
+  const its=weekItems(mon),M=its.filter(x=>x.kind==='muscu'),Wk=its.filter(x=>x.kind==='walk');
+  const el=Math.min(LUCIA_DAYS,Math.max(0,daysBetween(L.start,td))),T=i.T,pre=T&&td<T.from,left=pre?daysBetween(td,T.from):0;
+  const head=i.ph==='voyage'?'Reprise le '+fmtDate(addDays(T.to,1),{weekday:'long',day:'numeric',month:'long'}):pre?'Sprint avant le départ · '+i.P.t:i.blk>=0?'Bloc '+(i.blk+1)+' · '+i.P.t:i.P.t;
+  const renew=daysBetween(td,i.end)<=14;
+  const stats=i.ph==='voyage'?`<div><b>${weekWalks(mon)}</b><span>marches notées</span></div><div><b>${weekEves(mon)} sur 7</b><span>soirs tenus</span></div><div><b>${lvTxt(L.lv==null?1:L.lv).split(' à ')[0]}</b><span>pente au retour</span></div>`
+    :`${M.length?`<div><b>${M.filter(x=>x.done).length} sur ${M.length}</b><span>séances de salle</span></div>`:`<div><b>${DN[profile.mDays[0]]}</b><span>première séance de salle</span></div>`}<div><b>${Wk.filter(x=>x.done).length} sur ${Wk.length}</b><span>marches en pente</span></div><div><b>${luciaLv(i)[0]} %</b><span>pente, ${kmh(luciaLv(i)[1])}</span></div>`;
+  return `<div class="card prep"><div class="prep-h"><div style="min-width:0"><div class="pt">Lucia</div><div class="mini">${head}</div></div><div class="pj"><b>${pre?'J-'+left:'S'+(i.w+1)}</b></div></div>
+    <div class="bar"><i style="width:${Math.round(el/LUCIA_DAYS*100)}%"></i></div>
+    <div class="mini" style="color:var(--body)">${i.P.s}</div>
+    <div class="prep-s">${stats}</div>
+    <div class="prep-a">${renew?`<button class="lnk" id="luRenew">${ico('refresh','xs')}Renouveler pour 6 mois</button>`:`<button class="lnk" id="prepWalk">${ico('plus','xs')}Noter une marche</button>`}<button class="lnk" id="luPlan">Voir le plan</button></div></div>`}
+function luciaOffer(){if(!profile||profile.lucia||profile.luciaOff)return '';
+  return `<div class="card"><b class="ink">Lucia, ton programme sur six mois</b><div class="mini" style="color:var(--body);margin:3px 0 10px">Perdre du poids, te raffermir, gagner du souffle : trois séances de salle et des marches en pente chaque semaine, avec un sprint jusqu'au départ.</div><div style="display:flex;gap:8px"><button class="btn sm" id="luGo">Commencer Lucia</button><button class="btn sm grey" id="luNo">Plus tard</button></div></div>`}
+function openLucia(){const cur=profile.lucia,td=today(),ct=cur&&cur.trip;
+  let st={days:profile.mDays.length===3?[...profile.mDays]:[0,2,4],from:ct?ct.from:(td<'2026-12-21'?'2026-12-21':''),to:ct?ct.to:(td<'2026-12-21'?'2026-12-29':'')};
+  const read=()=>{st.from=$('#luFrom').value;st.to=$('#luTo').value};
+  const render=()=>{const start=cur?cur.start:td,sp=st.from&&st.from>start?daysBetween(start,st.from):0;
+    sheetOpen(`<h3>${cur?'Régler Lucia':'Lucia'}</h3><div class="sh-sub">Six mois, renouvelables. Des blocs de quatre semaines : trois qui montent, une qui récupère.</div><div class="stack">
+    <div class="q"><div class="ql">Tes jours de salle</div><div class="qs">${st.days.length} séance${st.days.length>1?'s':''} de 60 min. Les marches en pente se placent les autres jours.</div><div class="chips">${DS.map((d,i)=>`<button class="chip day ${st.days.includes(i)?'on':''}" data-ld="${i}">${d}</button>`).join('')}</div></div>
+    <div class="q"><div class="ql">Un voyage en vue ?</div><div class="tiles"><div class="fld"><label for="luFrom">Départ</label><input type="date" id="luFrom" value="${st.from}"></div><div class="fld"><label for="luTo">Retour</label><input type="date" id="luTo" value="${st.to}"></div></div></div>
+    <div class="card" style="font-size:.86rem;color:var(--body)"><b class="ink">${sp?sp+' jours de sprint, puis six mois':'Six mois, à partir d\'aujourd\'hui'}</b><br>${sp?'Jusqu\'au départ : trois séances de salle et trois marches en pente par semaine. Pendant le voyage, tes randonnées prennent le relais. ':''}Fin le ${fmtDate(addDays(start,LUCIA_DAYS),{day:'numeric',month:'long',year:'numeric'})}.</div>
+    <button class="btn wide" id="luOk">${cur?'Enregistrer':'Commencer Lucia'}</button>${cur?'<button class="lnk" id="luStop" style="justify-content:center">Arrêter Lucia</button>':''}</div>`);
+    $$('#sheet [data-ld]').forEach(b=>b.onclick=()=>{read();const d=+b.dataset.ld,a=st.days.includes(d)?st.days.filter(x=>x!==d):[...st.days,d];if(!a.length){toast('Garde au moins un jour');return}if(a.length>5){toast('Cinq jours maximum');return}st.days=a.sort((x,y)=>x-y);render()});
+    $('#luFrom').onchange=()=>{read();render()};$('#luTo').onchange=()=>{read();render()};
+    $('#luOk').onclick=()=>{read();if((st.from||st.to)&&!(st.from&&st.to&&st.to>=st.from)){toast('Vérifie les dates du voyage');return}
+      const trip=st.from?{from:st.from,to:st.to}:null;
+      if(cur){cur.trip=trip}else{profile.lucia={on:true,start:td,gen:1,lv:1,trip};delete profile.prep;profile.prepOff=1;profile.cycle={start:isoLocal(mondayOf(new Date())),len:6};profile.shuffle=0}
+      profile.mDays=[...st.days];profile.days=st.days.length;profile.dur=60;profile.place='salle';delete profile.luciaOff;
+      normProfile(profile);persist();closeSheet();refresh();toast(cur?'Lucia mise à jour':'Lucia commence aujourd\'hui')};
+    if($('#luStop'))$('#luStop').onclick=()=>confirmSheet('Arrêter Lucia ?','Tes séances et ton historique restent. Le programme redevient celui de tes réglages.','Arrêter',()=>{delete profile.lucia;profile.luciaOff=1;persist();refresh();toast('Lucia arrêtée')})};
+  render()}
+function luciaRenew(){confirmSheet('Renouveler Lucia ?','Six nouveaux mois à partir d\'aujourd\'hui, avec de nouveaux exercices. Ta pente et tes charges sont gardées.','Renouveler',()=>{const L=profile.lucia;profile.lucia={on:true,start:today(),gen:(+L.gen||1)+1,lv:L.lv,trip:null};persist();refresh();toast('Lucia repart pour six mois')})}
+function openLuciaPlan(){const i=luciaInfo();if(!i)return;const L=i.L,td=today(),m0=mondayOf(L.start),cards=[];
+  let w=0,blockSeen=false;
+  for(;w<12&&!blockSeen;w++){const mon=addDays(m0,w*7),li=luciaInfo(mon);if(!li)continue;if(li.blk>=0){blockSeen=true;break}
+    const its=weekItems(mon),cur=li.w===i.w;
+    const rows=li.ph==='voyage'?`<div class="pl"><b>Voyage</b><span>${li.P.s}</span></div>`:its.map(x=>{const dd=fmtDate(x.date,{weekday:'short',day:'numeric'});
+      if(x.kind==='muscu'){const s=buildSession(x.i,{wk:isoWeek(x.date)});return `<div class="pl"><b>${cap(dd)}</b><span>${x.done?ico('check','xs')+' ':''}<b class="ink">${escapeHtml(s.name)}</b> · ${s.items.filter(y=>y.kind==='lift').length} exercices, ${s.sets} séries${s.cardio?', puis '+s.cardio.dur+' de montée':''}</span></div>`}
+      if(x.kind==='walk')return `<div class="pl"><b>${cap(dd)}</b><span>${x.done?ico('check','xs')+' ':''}<b class="ink">${escapeHtml(x.s.t)}</b> · ${escapeHtml(x.s.desc)}</span></div>`;
+      return `<div class="pl"><b>${cap(dd)}</b><span>${escapeHtml(x.s.t)}</span></div>`}).join('');
+    cards.push(`<div class="card${cur?' prep':''}"><div class="ch" style="margin-bottom:5px">${li.P.t}<span class="r" style="color:var(--grey)">${fmtDate(li.ph==='lancement'?L.start:mon,{day:'numeric',month:'short'})}</span></div>${li.ph==='voyage'?'':`<div class="mini" style="color:var(--body)">${li.P.s}</div>`}${rows}</div>`)}
+  const blocks=LU_BLOCK.map((k,n)=>`<div class="pl"><b>Semaine ${n+1}</b><span><b class="ink">${LU_PH[k].t}</b> · ${LU_PH[k].s} ${LU_PH[k].walks.length} marches en pente.</span></div>`).join('');
+  sheetOpen(`<h3>Lucia</h3><div class="sh-sub">Du ${fmtDate(L.start,{day:'numeric',month:'long'})} au ${fmtDate(i.end,{day:'numeric',month:'long',year:'numeric'})}. La pente des marches suit ton ressenti : « Facile » la fait monter d'un cran, « Dur » la fait redescendre.</div>
+    <div class="stack">${cards.join('')}
+    <div class="card"><div class="ch" style="margin-bottom:5px">${i.T&&td<=i.T.to?'Ensuite, des blocs de quatre semaines':'Des blocs de quatre semaines'}</div>${blocks}<div class="mini" style="color:var(--body);margin-top:8px">Les exercices changent à chaque bloc, les charges sont gardées.</div></div>
+    <div class="card"><div class="ch" style="margin-bottom:5px">Les marches en pente</div><div class="pl"><b>Régulière</b><span>Une seule pente tenue 20 à 30 min. Elle va jusqu'à 12 % à 4,8 km/h pendant 30 min.</span></div><div class="pl"><b>Pyramide, côtes</b><span>La pente monte et redescend par paliers : c'est elle qui fait progresser le souffle.</span></div><div class="pl"><b>Longue</b><span>40 à 60 min, dehors dès que tu peux.</span></div><div class="pl"><b>Montée finale</b><span>10 à 15 min après chaque séance de salle.</span></div></div>
+    <button class="btn ghost wide" id="luEdit">Modifier les jours ou le voyage</button></div>`);
+  $('#luEdit').onclick=openLucia}
 const PREP_SPLIT=[['Jambes et dos',[['quadriceps',2],['fessiers',1],['dos',1],['ischios',1],['epaules',1]]],
  ['Fessiers et haut du corps',[['fessiers',2],['dos',1],['pecs',1],['epaules',1],['triceps',1]]],
  ['Corps entier',[['quadriceps',1],['fessiers',1],['ischios',1],['dos',1],['pecs',1],['biceps',1]]]];
@@ -1167,11 +1330,12 @@ function sessionSeed(i,place,wk){return hashStr('c'+cycleNo(wk||weekKey())+'|'+p
 function buildSession(i,o){
   o=o||{};const place=o.place||profile.place,dur=o.dur||profile.dur,D=DURS[dur]||DURS[45];
   const r=rng(sessionSeed(i,place,o.wk)+(o.dur&&o.dur!==profile.dur?7919:0));
-  const light=isLight(o.wk),ph=place==='hiit'?null:prepPhase(o.wk);
+  const light=isLight(o.wk),lu=place==='hiit'?null:luciaInfo(o.wk?isoLocal(weekMonday(o.wk)):today()),ph=lu||place==='hiit'?null:prepPhase(o.wk);
   let nSets=D.sets,nEx=D.ex,nCore=D.core;
   if(ph==='reprise'){nSets=Math.min(3,D.sets);nEx=Math.max(3,D.ex-1);nCore=Math.max(1,D.core-1)}
   else if(ph==='montee')nSets=Math.min(3,D.sets);
   else if(ph==='pic')nCore=Math.max(1,D.core-1);
+  if(lu){nSets=Math.min(lu.P.sets,D.sets);nEx=Math.min(lu.P.ex,D.ex);nCore=Math.min(lu.P.core,D.core)}
   if(light){nSets=Math.max(2,nSets-1);nEx=Math.max(3,nEx-1)}
   const N=profile.days;
   if(place==='hiit'){
@@ -1180,14 +1344,16 @@ function buildSession(i,o){
       note:"6 exercices en circuit, 30 s d'effort puis 30 s de repos. Sans saut, à ton rythme."};
   }
   let name,groups;
-  if(ph){const s=PREP_SPLIT[i%PREP_SPLIT.length];name=s[0];groups=[...s[1]]}
+  if(lu){const S=LU_SPLIT[i%LU_SPLIT.length];name=S.n;groups=[...S.g]}
+  else if(ph){const s=PREP_SPLIT[i%PREP_SPLIT.length];name=s[0];groups=[...s[1]]}
   else if(profile.focus==='full'){name='Full body '+String.fromCharCode(65+i);
     groups=[['quadriceps',1],['fessiers',1],['dos',1],['pecs',1],['epaules',1],['ischios',1],['biceps',1],['triceps',1],['mollets',1]];
   } else {const sp=SPLITS[N]||SPLITS[3];const s=sp[i%sp.length];name=s[0];groups=[...s[1]]}
   let picked=[];
-  const order=!ph&&profile.focus==='full'?shuffled(groups,r):groups;
-  order.forEach(([g,n])=>{const p=shuffled(poolFor(g,place),r);for(let k=0;k<n&&k<p.length;k++)picked.push(p[k])});
-  picked=picked.slice(0,nEx);
+  const order=!ph&&!lu&&profile.focus==='full'?shuffled(groups,r):groups,lp=lu?luciaPick(i,lu,nEx,place):null;
+  if(lp)picked=lp;
+  else{order.forEach(([g,n])=>{const p=shuffled(poolFor(g,place),r);for(let k=0;k<n&&k<p.length;k++)picked.push(p[k])});
+  picked=picked.slice(0,nEx)}
   const locked=((profile.locks||{})['s'+i]||[]).map(byId).filter(e=>e&&e.p.includes(plOf(place)));
   locked.forEach(le=>{
     if(picked.some(e=>e.id===le.id))return;
@@ -1201,11 +1367,12 @@ function buildSession(i,o){
   const core=shuffled(coreFor(place),r).slice(0,coreN);
   const items=picked.map(e=>({id:e.id,kind:'lift'})).concat(core.map(e=>({id:e.id,kind:'hold'})));
   let cd=null;
-  if(ph){if(ph!=='pic'&&D.cardio&&!cardio&&profile.cardio!=='aucun')cd={type:'marche',label:'Marche inclinée',desc:'Tapis à 8 ou 10 % de pente, 5 à 6 km/h, sans te tenir aux barres. Les jambes des randonnées se font ici.',dur:'10 min'}}
+  if(lu){if(D.cardio)cd=luciaFin(lu)}
+  else if(ph){if(ph!=='pic'&&D.cardio&&!cardio&&profile.cardio!=='aucun')cd={type:'marche',label:'Marche inclinée',desc:'Tapis à 8 ou 10 % de pente, 5 à 6 km/h, sans te tenir aux barres. Les jambes des randonnées se font ici.',dur:'10 min'}}
   else if(D.cardio&&!cardio&&profile.cardio!=='aucun'){const cp=profile.cardio==='mix'?(i%2?'velo':'course'):(FINISHERS[profile.cardio]?profile.cardio:'course');
     const fv=FINISHERS[cp][Math.floor(r()*FINISHERS[cp].length)];
     cd={type:cp,label:fv[0],desc:fv[1],dur:D.cardio}}
-  return {name,kind:'muscu',items,cardio:cd,sets:nSets,dur,place,light,ph};
+  return {name,kind:'muscu',items,cardio:cd,sets:nSets,dur,place,light,ph,lu:lu?lu.ph:null};
 }
 let program=[];
 function rebuild(){if(profile){program=profile.mDays.map((d,i)=>buildSession(i))}planCache=null}
@@ -1249,6 +1416,7 @@ function weekItems(mon){
     if(P&&w>=0&&w<P.length){const days=runDaysFor(w);
       P[w].s.forEach((s,k)=>{const dt=isoLocal(addDays(mon,days[k]));if(daysBetween(cardio.date,dt)>0)return;
         items.push({day:days[k],kind:'run',w,k,s,date:dt,done:!!cardio.doneMap[w+'-'+k]})})}}
+  const li=luciaInfo(mon);if(li){const L=li.L;for(let j=items.length-1;j>=0;j--)if(items[j].kind==='muscu'&&!luciaKeep(L,items[j].date))items.splice(j,1);luciaWalkItems(li,mon).forEach(x=>{if(luciaKeep(L,x.date))items.push(x)})}
   items.forEach(x=>{x.skipped=!x.done&&isSkipped(x)});
   return items.sort((a,b)=>a.day-b.day||(a.kind==='run')-(b.kind==='run'))}
 function itemTitle(it){return it.kind==='muscu'?(program[it.i]||buildSession(it.i)).name:it.s.t}
@@ -1337,6 +1505,7 @@ function muscuCard(it,mode){
     <div>${exRows(s,4)}</div>
     ${s.light?`<div class="note">${ico('info','xs')} Semaine allégée : une série de moins par exercice.</div>`:''}
     ${s.ph&&!s.light?`<div class="note">${ico('info','xs')} ${PHASES[s.ph].t} : ${s.ph==='reprise'?'3 séries, charges à 80 %, sans aller au bout de tes forces.':s.ph==='montee'?'3 séries, une répétition de plus que la dernière fois.':'4 séries par exercice.'}</div>`:''}
+    ${s.lu&&!s.light&&LU_PH[s.lu].n?`<div class="note">${ico('info','xs')} ${LU_PH[s.lu].t} : ${LU_PH[s.lu].n}</div>`:''}
     <div class="act"><button class="btn wide" id="goBtn">${ico('play','s')}C'est parti</button><div class="sub"><button class="lnk" id="not100">Pas à 100 % ?</button>${mode==='late'?`<button class="lnk" id="skipBtn">Laisser tomber cette séance</button>`:''}</div></div></div>`}
 function runCard(it,mode){
   const s=it.s,sp=SPORTS[cardio.sport];
@@ -1352,10 +1521,10 @@ function runCard(it,mode){
 function weekStrip(items,mon){
   const td=isoLocal(new Date());
   return `<div class="week">${DN.map((n,d)=>{const its=items.filter(x=>x.day===d);const date=isoLocal(addDays(mon,d));
-    const all=its.length&&its.every(x=>x.done||x.skipped)&&its.some(x=>x.done);const skp=its.length&&its.every(x=>x.skipped);const hasRun=its.some(x=>x.kind==='run'),hasM=its.some(x=>x.kind==='muscu'),race=its.some(x=>x.s&&x.s.race);
+    const all=its.length&&its.every(x=>x.done||x.skipped)&&its.some(x=>x.done);const skp=its.length&&its.every(x=>x.skipped);const hasRun=its.some(x=>x.kind==='run'),hasW=its.some(x=>x.kind==='walk'),hasM=its.some(x=>x.kind==='muscu')||(hasW&&!hasRun),race=its.some(x=>x.s&&x.s.race);
     const extra=logs.some(l=>l.d===date)&&!its.length;
     const cls=[all||extra?'done':skp?'':race?'x':hasRun&&!hasM?'r':hasM?'m':'',date===td?'today':''].join(' ');
-    const lb=skp?'':race?'jour J':its.length?(hasM&&hasRun?'2 séances':hasM?'muscu':its[0].s.kind==='long'?'longue':SPORTS[cardio.sport].label.toLowerCase()):extra?'fait':'';
+    const lb=skp?'':race?'jour J':its.length?(its.length>1?its.length+' séances':hasW?(its[0].s.kind==='long'?'longue':'pente'):hasM?'muscu':its[0].s.kind==='long'?'longue':SPORTS[cardio.sport].label.toLowerCase()):extra?'fait':'';
     return `<button class="wd ${cls}" data-d="${d}"><span class="b">${all||extra?ico('check','xs'):skp?'–':DS[d].charAt(0)}</span><span class="lb">${lb}</span></button>`}).join('')}</div>`}
 function renderToday(){
   if(!profile){show('onb');return}
@@ -1371,11 +1540,14 @@ function renderToday(){
     main=`<div class="sess run"><div class="sess-h"><div class="k">En cours</div><div class="t">${escapeHtml(runDraft.s.t)}</div><div class="m">Commencée à ${new Date(runDraft.startedAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</div></div>
       <div class="act"><button class="btn run wide" id="resumeRun">${ico('play','s')}Reprendre</button><div class="sub"><button class="lnk" id="dropRun">Abandonner</button></div></div></div>`;
   } else if(tp.it&&tp.mode!=='rest'){
-    main=tp.it.kind==='muscu'?muscuCard(tp.it,tp.mode):runCard(tp.it,tp.mode);
+    main=tp.it.kind==='muscu'?muscuCard(tp.it,tp.mode):tp.it.kind==='walk'?walkCard(tp.it,tp.mode):runCard(tp.it,tp.mode);
   } else if(tp.mode==='rest'){
     main=`<div class="sess restday"><div class="sess-h"><span class="rpic" aria-hidden="true">${ico('bed','l')}</span><div class="k">Aujourd'hui</div><div class="t">Jour de repos</div><div class="m">Le repos fait partie du progrès : c'est là que les muscles se construisent.</div></div>
       <div class="act"><div class="mini" style="text-align:center">Prochaine séance : <b class="ink">${DN[tp.it.day].toLowerCase()}, ${escapeHtml(itemTitle(tp.it))}</b></div>
       <button class="btn ghost wide" id="pickNext">La faire aujourd'hui</button><div class="sub"><button class="lnk" id="bonusBtn">${ico('zap','s')}Séance bonus</button><button class="lnk" id="mobBtn">${ico('heat','s')}10 minutes de mobilité</button></div></div></div>`;
+  } else if(!tp.items.length&&luciaInfo()&&luciaInfo().ph==='voyage'){
+    main=`<div class="sess weekok"><div class="sess-h"><div class="k">Lucia</div><div class="t">En voyage</div><div class="m">Marche, grimpe, profite. Chaque randonnée notée compte.</div></div>
+      <div class="act"><button class="btn ghost wide" id="tripWalk">${ico('plus','s')}Noter une marche</button><div class="sub"><button class="lnk" id="bonusBtn">${ico('zap','s')}Séance bonus</button><button class="lnk" id="mobBtn">${ico('heat','s')}10 minutes de mobilité</button></div></div></div>`;
   } else {
     main=`<div class="sess weekok"><div class="sess-h"><div class="k">Cette semaine</div><div class="t">Semaine bouclée</div><div class="m">${tp.items.length} séances sur ${tp.items.length}. Bravo, on remet ça lundi.</div></div>
       <div class="act"><button class="btn ghost wide" id="bonusBtn">${ico('zap','s')}Séance bonus au hasard</button><div class="sub"><button class="lnk" id="mobBtn">${ico('heat','s')}10 minutes de mobilité</button></div></div></div>`;
@@ -1395,7 +1567,7 @@ function renderToday(){
   $('#v-today').innerHTML=`<div class="top"><div><div class="eyb" style="color:var(--grey)">${cap(fmtDate(now))}</div><h2>${hello}</h2></div>${avatar()}</div>
     <div class="stack">
       ${weekStrip(tp.items,mon)}
-      ${prepCard()}${prepOffer()}
+      ${profile.lucia?luciaCard():luciaOffer()+prepCard()+prepOffer()}
       ${banner}
       ${reportCard()}
       ${main}
@@ -1409,6 +1581,11 @@ function renderToday(){
   if($('#prepGo'))$('#prepGo').onclick=openPrep;
   if($('#prepNo'))$('#prepNo').onclick=()=>{profile.prepOff=1;persist();renderToday()};
   if($('#prepPlan'))$('#prepPlan').onclick=openPrepPlan;
+  if($('#luGo'))$('#luGo').onclick=openLucia;
+  if($('#luNo'))$('#luNo').onclick=()=>{profile.luciaOff=1;persist();renderToday()};
+  if($('#luPlan'))$('#luPlan').onclick=openLuciaPlan;
+  if($('#luRenew'))$('#luRenew').onclick=luciaRenew;
+  if($('#tripWalk'))$('#tripWalk').onclick=()=>openActivity('marche');
   if($('#prepWalk'))$('#prepWalk').onclick=()=>openActivity('marche');
   if($('#lightOn'))$('#lightOn').onclick=()=>{profile.light=weekKey();if(cardio)applyNot100('courbatures',{note:'Semaine allégée'});persist();renderToday();toast('Semaine allégée')};
   if($('#lightOff'))$('#lightOff').onclick=()=>{profile.bannerOff=weekKey();persist();renderToday()};
@@ -1418,8 +1595,8 @@ function renderToday(){
   if($('#repOff'))$('#repOff').onclick=()=>{profile.reportOff=weekKey();persist();renderToday()};
   if($('#measT'))$('#measT').onclick=openMeasure;
   const it=tp.it;
-  if($('#goBtn'))$('#goBtn').onclick=()=>{unlockAudio();it.kind==='muscu'?openWorkout(it.i,false):openRun(it)};
-  if($('#logRunBtn'))$('#logRunBtn').onclick=()=>openRunLog({it});
+  if($('#goBtn'))$('#goBtn').onclick=()=>{unlockAudio();it.kind==='muscu'?openWorkout(it.i,false):it.kind==='walk'?openWalk(it):openRun(it)};
+  if($('#logRunBtn'))$('#logRunBtn').onclick=()=>it.kind==='walk'?openWalkLog({it}):openRunLog({it});
   if($('#not100'))$('#not100').onclick=()=>openNot100();
   if($('#todayMore'))$('#todayMore').onclick=()=>openTodayMenu(tp);
   if($('#resumeBtn'))$('#resumeBtn').onclick=()=>{unlockAudio();openWorkout(draft.idx,true)};
@@ -1443,7 +1620,7 @@ function openTodayMenu(tp){
   const cur=tp.it;
   sheetOpen(`<h3>Changer la séance du jour</h3><div class="sh-sub">Tu gardes la main sur ta journée.</div>
     <div class="stack">
-    ${items.length>1||!cur?`<div class="q"><div class="ql">Faire une autre séance de la semaine</div><div class="menu">${items.filter(x=>x!==cur).map((x,n)=>`<button data-n="${n}">${ico(x.kind==='muscu'?'dumbbell':SPORTS[cardio.sport].ic)}<span><b>${escapeHtml(itemTitle(x))}</b><small>Prévue ${DN[x.day].toLowerCase()}</small></span></button>`).join('')}</div></div>`:''}
+    ${items.length>1||!cur?`<div class="q"><div class="ql">Faire une autre séance de la semaine</div><div class="menu">${items.filter(x=>x!==cur).map((x,n)=>`<button data-n="${n}">${ico(x.kind==='muscu'?'dumbbell':x.kind==='walk'?'run':SPORTS[cardio.sport].ic)}<span><b>${escapeHtml(itemTitle(x))}</b><small>Prévue ${DN[x.day].toLowerCase()}</small></span></button>`).join('')}</div></div>`:''}
     ${cur&&cur.kind==='muscu'?`<div class="q"><div class="ql">Durée pour aujourd'hui</div><div class="chips" id="tDur">${[20,30,45,60].map(d=>`<button class="chip ${(todayOpt.dur||profile.dur)===d?'on':''}" data-d="${d}">${d} min</button>`).join('')}</div></div>
     <div class="q"><div class="ql">Lieu pour aujourd'hui</div><div class="chips" id="tPlace">${['salle','maison','hiit'].map(p=>`<button class="chip ${(todayOpt.place||profile.place)===p?'on':''}" data-p="${p}">${PLACE_LABEL[p]}</button>`).join('')}</div></div>`:''}
     <div class="menu"><button id="tBonus">${ico('zap')}<span><b>Séance bonus au hasard</b><small>En plus du programme, tirée au sort</small></span></button></div>
@@ -1491,7 +1668,7 @@ function renderProg(){
   $('#v-prog').innerHTML=topRow(wl===`Cette semaine`?'Semaine du '+fmtDate(mon,{day:'numeric',month:'long'}):'Programme','Ton programme')+`
     <div class="stack">
       <button class="setrow-line" id="setBtn">${ico('gear','s')}<span class="tx">${setTxt}</span><span class="go">Modifier</span></button>
-      ${progOff===0?cycleCard():''}
+      ${progOff===0&&!profile.lucia?cycleCard():''}
       <div class="weeknav"><button class="iconbtn" id="wPrev" aria-label="Semaine précédente">${ico('left','s')}</button><div class="wl">${wl}</div><button class="iconbtn" id="wNext" aria-label="Semaine suivante">${ico('right','s')}</button></div>
       ${raceWeek?`<div class="msg info">Semaine de course : allège la muscu, une ou deux séances légères suffisent.</div>`:''}
       ${items.map((x,n)=>itemRow(x,n)).join('')}
@@ -1520,6 +1697,7 @@ function renderProg(){
 function previewItem(x){
   if(!x)return;
   const cur=isoLocal(mondayOf(x.date))===isoLocal(mondayOf(new Date()));
+  if(x.kind==='walk'){previewWalk(x,cur);return}
   if(x.kind==='muscu'){
     const s=buildSession(x.i,{wk:isoWeek(x.date)});
     sheetOpen(`<h3>${escapeHtml(s.name)}</h3><div class="sh-sub">${DN[x.day]} · ${s.items.length} exercices · environ ${estMin(s)} min${x.done?' · faite':''}</div>
@@ -1576,7 +1754,8 @@ function openSettings(){
       <div class="q"><div class="ql">Organisation</div><div class="chips">${ch('','focus','cible','Un groupe par séance',profile.focus==='cible')}${ch('','focus','full','Tout le corps à chaque fois',profile.focus==='full')}</div></div>
       <div class="q"><div class="ql">Cardio en fin de séance</div>${cardio?`<div class="qs" style="margin-top:0">Remplacé par ton plan ${escapeHtml(goalTitle(cardio))}.</div>`:`<div class="chips">${[['course','Course'],['velo','Vélo'],['aucun','Aucun']].map(([v,l])=>ch('','cardio',v,l,profile.cardio===v)).join('')}</div>`}</div>
       <div class="q"><div class="ql">Voix pendant les sorties</div><div class="qs">Chaque kilomètre et chaque changement de bloc</div><div class="chips"><button class="chip ${profile.voice!==false?'on':''}" data-k="voice" data-v="1">Activée</button><button class="chip ${profile.voice===false?'on':''}" data-k="voice" data-v="0">Coupée</button></div></div>
-      <button class="setrow-line" id="setPrep">${ico('flag','s')}<span class="tx">${profile.prep?'Objectif : '+escapeHtml(profile.prep.name)+', '+fmtDate(profile.prep.date,{day:'numeric',month:'long'}):'Te remettre en forme pour une date'}</span><span class="go">${profile.prep?'Modifier':'Préparer'}</span></button>
+      <button class="setrow-line" id="setLucia">${ico('flag','s')}<span class="tx">Lucia, ton programme sur six mois</span><span class="go">${profile.lucia?'Régler':'Commencer'}</span></button>
+      ${profile.lucia?'<!--':''}<button class="setrow-line" id="setPrep">${ico('flag','s')}<span class="tx">${profile.prep?'Objectif : '+escapeHtml(profile.prep.name)+', '+fmtDate(profile.prep.date,{day:'numeric',month:'long'}):'Te remettre en forme pour une date'}</span><span class="go">${profile.prep?'Modifier':'Préparer'}</span></button>${profile.lucia?'-->':''}
       <div class="fld"><label for="pName">Ton prénom (facultatif)</label><input id="pName" value="${escapeHtml(profile.name||'')}" autocomplete="given-name"></div>
     </div>`);
   $$('#sheet .chip').forEach(c=>c.onclick=()=>{
@@ -1590,7 +1769,7 @@ function openSettings(){
     if(cardio&&k==='mday'){cardio.days=defaultRunDays(cardio.runs);saveGoal()}
     openSettings();refresh()});
   $('#pName').addEventListener('change',e=>{profile.name=e.target.value.trim();persist();refresh()});
-  $('#setPrep').onclick=openPrep;
+  if($('#setPrep'))$('#setPrep').onclick=openPrep;$('#setLucia').onclick=openLucia;
 }
 
 /* ---------- formulaire d'objectif ---------- */
@@ -1893,7 +2072,7 @@ function openRun(it){
   saveRun();startRunUI()}
 function resumeRun(){RN=runDraft;if(!RN)return;startRunUI()}
 function gpsSport(){return RN&&RN.type!=='mob'&&RN.sport!=='natation'&&RN.sport!=='tri'||(RN&&RN.sport==='tri')}
-function startRunUI(){sayUnlock();RN.splits=RN.splits||[];RN.pts=RN.pts||[];RN.gaps=RN.gaps||[];RN.lastK=RN.lastK==null?Math.floor(RN.km||0):RN.lastK;if(RN.gps&&!RN.fin)geoStart();if(RN.type==='run'&&!RN.fin&&!RN.saidStart){RN.saidStart=1;say(blockSpeech(RN.s.b[RN.bi]))}$('#runp').classList.add('on');document.body.style.overflow='hidden';keepAwake(true);beep(1,660);renderRun();clearInterval(RNT);RNT=setInterval(runTick,250)}
+function startRunUI(){sayUnlock();RN.splits=RN.splits||[];RN.pts=RN.pts||[];RN.gaps=RN.gaps||[];RN.lastK=RN.lastK==null?Math.floor(RN.km||0):RN.lastK;if(RN.gps&&!RN.fin)geoStart();if((RN.type==='run'||RN.type==='walk')&&!RN.fin&&!RN.saidStart){RN.saidStart=1;say(blockSpeech(RN.s.b[RN.bi]))}$('#runp').classList.add('on');document.body.style.overflow='hidden';keepAwake(true);beep(1,660);renderRun();clearInterval(RNT);RNT=setInterval(runTick,250)}
 function closeRunUI(){pocketOff();geoStop();clearInterval(RNT);RNT=null;keepAwake(false);$('#runp').classList.remove('on');document.body.style.overflow='';RN=null;show(curView&&curView!=='onb'?curView:'today')}
 function runTick(){
   if(!RN||RN.fin)return;const b=RN.s.b[RN.bi];
@@ -1919,8 +2098,8 @@ function renderRun(){
   if(RN.fin){
     const mob=RN.type==='mob';
     $('#rnBody').innerHTML=`<div class="cele ${mob?'':'run'}">${ico(mob?'check':'flag','l')}<div class="big">C'est fini !</div><div class="s">${escapeHtml(S.t)} · ${mmss(RN.tAcc/1000)}${RN.km>0.2?' · '+fmtN(Math.round(RN.km*100)/100)+' km':''}</div></div><p class="mini" style="text-align:center">${mob?'Bois un verre d\'eau, et à demain pour la suite.':'Marche quelques minutes et étire les mollets et les cuisses.'}</p>${mob?'':runRecap(RN.splits,RN.pts,gapSec(RN))}`;
-    $('#rnFoot').innerHTML=`<button class="btn ${mob?'ok':'run'} wide" id="rnSave">${ico('check','s')}${mob?'Terminer':'Noter ma sortie'}</button>`;
-    $('#rnSave').onclick=()=>mob?finishMob():openRunLog({it:{w:RN.w,k:RN.k,s:S},sec:RN.tAcc/1000,km:RN.km,fromRun:true,splits:RN.splits,pts:RN.pts,gap:gapSec(RN)});
+    $('#rnFoot').innerHTML=`<button class="btn ${mob?'ok':'run'} wide" id="rnSave">${ico('check','s')}${mob?'Terminer':RN.type==='walk'?'Noter ma marche':'Noter ma sortie'}</button>`;
+    $('#rnSave').onclick=()=>mob?finishMob():RN.type==='walk'?openWalkLog({it:{w:RN.lw,k:RN.lk,s:S},sec:RN.tAcc/1000,fromRun:true}):openRunLog({it:{w:RN.w,k:RN.k,s:S},sec:RN.tAcc/1000,km:RN.km,fromRun:true,splits:RN.splits,pts:RN.pts,gap:gapSec(RN)});
     return}
   const b=bl[RN.bi],nb=bl[RN.bi+1];
   const lbl=b.rep?`${b.rep} sur ${b.of}`:`Étape ${RN.bi+1} sur ${bl.length}`;
@@ -1929,7 +2108,7 @@ function renderRun(){
     <div class="run-hero z-${b.z}"><div class="bk">${lbl}</div><div class="bn">${escapeHtml(b.t)}${goal?' · '+goal:''}</div>
       <div class="clock" id="rnClock">${b.s?mmss(b.s-rnBlockEl()/1000):mmss(rnBlockEl()/1000)}</div>
       ${b.km&&RN.gps?`<div class="zd" id="rnBkm" style="font-weight:800">${fmtN(Math.round((RN.bkm||0)*100)/100)} km sur ${fmtN(b.km)}</div>`:''}
-      <div class="zd">${b.s?'restant':'écoulé'} · ${b.txt?escapeHtml(b.txt):ZONES[b.z]}</div>${paceZone(b.z)?`<div class="zd" style="font-weight:800">Allure ${paceZone(b.z)}</div>`:''}</div>
+      <div class="zd">${b.s?'restant':'écoulé'} · ${b.txt?escapeHtml(b.txt):ZONES[b.z]}</div>${RN.type==='run'&&paceZone(b.z)?`<div class="zd" style="font-weight:800">Allure ${paceZone(b.z)}</div>`:''}</div>
     ${RN.type==='run'&&gpsSport()?(RN.gps&&GEO.watch!=null?`<div class="bstat"><div class="st"><div class="sv" id="rnKm">${fmtN(Math.round((RN.km||0)*100)/100)}</div><div class="sl">km</div></div><div class="st"><div class="sv" id="rnCur">–</div><div class="sl">allure actuelle</div></div><div class="st"><div class="sv" id="rnAvg">–</div><div class="sl">allure moyenne</div></div></div><div class="mini" id="rnAdv" style="text-align:center;font-weight:800;color:var(--run-dk);min-height:1.2em"></div>${GEO.weak?'<div class="mini" style="text-align:center">Signal GPS faible</div>':''}`
       :`<button class="setrow-line" id="gpsOn">${ico('target','s')}<span class="tx">${GEO.err?escapeHtml(GEO.err):'Mesurer la distance et l\'allure au GPS'}</span><span class="go">Activer</span></button>`):''}
     <div class="run-tot"><span>Total <b class="ink" id="rnTot">${mmss(rnTotal()/1000)}</b></span><span>${nb?'Ensuite : '+escapeHtml(nb.t)+' '+blockVal(nb):'Dernière étape'}</span></div>
@@ -1948,7 +2127,7 @@ $('#rnClose').onclick=()=>{
     <button id="xEnd">${ico('flag')}<span><b>Terminer et noter</b><small>Durée et distance</small></span></button>
     <button id="xDrop" class="danger">${ico('trash')}<span><b>Abandonner</b><small>Rien n'est enregistré</small></span></button></div>`);
   $('#xPause').onclick=()=>{if(!RN.paused){const t=rnNow();RN.bAcc+=t-RN.bRes;RN.tAcc+=t-RN.tRes;RN.paused=true}saveRun();closeSheet();closeRunUI()};
-  $('#xEnd').onclick=()=>{const sec=rnTotal()/1000;closeSheet();if(RN.type==='mob'){RN.tAcc=sec*1000;finishMob();return}openRunLog({it:{w:RN.w,k:RN.k,s:RN.s},sec,km:RN.km,fromRun:true,splits:RN.splits,pts:RN.pts,gap:gapSec(RN)})};
+  $('#xEnd').onclick=()=>{const sec=rnTotal()/1000;closeSheet();if(RN.type==='mob'){RN.tAcc=sec*1000;finishMob();return}if(RN.type==='walk'){openWalkLog({it:{w:RN.lw,k:RN.lk,s:RN.s},sec,fromRun:true});return}openRunLog({it:{w:RN.w,k:RN.k,s:RN.s},sec,km:RN.km,fromRun:true,splits:RN.splits,pts:RN.pts,gap:gapSec(RN)})};
   $('#xDrop').onclick=()=>{runDraft=null;drop('nx_rundraft');closeSheet();closeRunUI()};
 };
 function openRunLog(o){
@@ -1986,7 +2165,7 @@ function finishMob(){
 
 /* ================= 4.1 : GPS, prédiction, mesures, mobilité, reprise ================= */
 /* ---------- semaines ratées : laisser tomber, alléger ---------- */
-function itemKey(x){return x.kind==='muscu'?'m'+x.i:'r'+x.w+'-'+x.k}
+function itemKey(x){return x.kind==='muscu'?'m'+x.i:(x.kind==='walk'?'w':'r')+x.w+'-'+x.k}
 function isSkipped(x){const a=(profile.skips||{})[isoWeek(x.date)]||[];return a.includes(itemKey(x))}
 function skipItem(x,on){profile.skips=profile.skips||{};const wk=isoWeek(x.date);const a=profile.skips[wk]||[];const k=itemKey(x);
   const j=a.indexOf(k);if(on&&j<0)a.push(k);if(!on&&j>=0)a.splice(j,1);profile.skips[wk]=a;
@@ -1997,6 +2176,7 @@ function plannedCount(mon){return weekItems(mon).length}
 function weekBanner(){
   const wk=weekKey();if(isLight(wk)||(profile.bannerOff||'')===wk)return null;
   const pin=prepInfo();if(pin&&pin.ph==='reprise')return null;
+  const lw=luciaInfo();if(lw&&lw.blk<0)return null;
   /* fatigue : au moins 2 séances « dur » sur les 3 dernières en 10 jours */
   const lim=isoLocal(addDays(new Date(),-10));
   const felt=logs.filter(l=>l.feel&&l.d>=lim).slice(-3);
@@ -2616,7 +2796,7 @@ function weekReport(){const mon=addDays(mondayOf(new Date()),-7),wk=isoWeek(mon)
   const nextUp=[];Object.keys(seen).forEach(id=>{const e=byId(id);if(!e)return;const s=suggest(id,'lift');if(s.up&&needsKg(e,'lift'))nextUp.push(e.n+' passe à '+fmtN(s.kg)+' kg');else if(s.down)nextUp.push(e.n+' repart de '+fmtN(s.kg)+' kg')});
   if(nextUp.length)chg.push(nextUp.slice(0,3).join(', ')+'.');
   if(dur>=2)chg.push(dur+" séances t'ont paru dures : pense à « Pas à 100 % » si la fatigue reste.");
-  if(c.w===1&&c.no>1)chg.push('Nouveau cycle : de nouveaux exercices cette semaine.');else if(c.w===c.len)chg.push('Dernière semaine du cycle.');
+  if(profile.lucia){}else if(c.w===1&&c.no>1)chg.push('Nouveau cycle : de nouveaux exercices cette semaine.');else if(c.w===c.len)chg.push('Dernière semaine du cycle.');
   if(planned&&acts<planned/2)chg.push('Semaine calme : pas de souci, le plan continue.');
   return {wk,mon,acts,planned,min,pro,chg}}
 function reportCard(){if(!profile||(profile.reportOff||'')===weekKey())return '';const r=weekReport();if(!r)return '';
@@ -2630,7 +2810,7 @@ function openReport(){const r=weekReport();if(!r)return;
 function say(t){try{if(!t||!(RN||CX)||profile.voice===false||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';u.rate=1.02;speechSynthesis.speak(u)}catch(e){}}
 function sayUnlock(){try{if(window.speechSynthesis&&profile.voice!==false){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}}
 function speakDur(s){s=Math.round(s);const m=Math.floor(s/60),r=s%60;return (m?m+(m>1?' minutes':' minute'):'')+(m&&r?' ':'')+(r?r+(r>1?' secondes':' seconde'):'')}
-function blockSpeech(b){if(!b)return '';const v=b.s?speakDur(b.s):b.km?String(b.km).replace('.',' virgule ')+' kilomètres':'';const z={vite:'Rapide',recup:'Récupération',facile:b.t,soutenu:'Allure soutenue',course:b.t}[b.z]||b.t;return z+(v?', '+v:'')+'.'}
+function blockSpeech(b){if(!b)return '';if(b.say)return b.say;const v=b.s?speakDur(b.s):b.km?String(b.km).replace('.',' virgule ')+' kilomètres':'';const z={vite:'Rapide',recup:'Récupération',facile:b.t,soutenu:'Allure soutenue',course:b.t}[b.z]||b.t;return z+(v?', '+v:'')+'.'}
 /* --- tracé et temps au km --- */
 function addTrack(p,gap){if(!RN)return;RN.pts=RN.pts||[];RN.splits=RN.splits||[];
   const last=RN.pts[RN.pts.length-1],q=[+p.lat.toFixed(5),+p.lon.toFixed(5)];
@@ -2756,7 +2936,7 @@ function snackIdea(d){const wm=weekMeals(),n=daysBetween('2026-01-05',d||today()
   if(wm.sweet.includes('energy-balls')&&n%2===0)return 'Deux energy balls de ta semaine Cookie Do et un fruit';
   return SNACKS[((n%SNACKS.length)+SNACKS.length)%SNACKS.length]}
 function foodSet(d,k,v){const f=Object.assign({},food[d]||{});if(v==null)delete f[k];else f[k]=v;f.at=Date.now();food[d]=f;save('nx_food',food);pushState()}
-function foodOn(){return !!(profile&&(profile.prep||profile.food))}
+function foodOn(){return !!(profile&&(profile.prep||profile.food||profile.lucia))}
 function foodCard(tp){if(!foodOn())return '';const td=today(),f=food[td]||{},mon=mondayOf(new Date());
   const mh=session?mealHint(tp):null,wm=weekMeals();
   const dots=DS.map((n,i)=>{const d=isoLocal(addDays(mon,i)),s=(food[d]||{}).s,fut=d>td;
